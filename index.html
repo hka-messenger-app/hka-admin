@@ -71,6 +71,7 @@ input{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-
 .ico,.st .ic{filter:brightness(0) invert(1)}.ico{display:inline-block;width:22px;text-align:center}
 .st small{display:block;font-size:14px;margin-top:4px;opacity:.95}
 .st{cursor:pointer}.chips{display:flex;gap:8px;margin:6px 0 4px}.chip{padding:7px 18px;border-radius:99px;background:#eef3fb;color:#1d4ed8;font-weight:600;font-size:14px}.chip.on{background:#1f63e8;color:#fff}
+.go.r{background:#ef2f3c}
 </style>
 </head>
 <body>
@@ -131,7 +132,7 @@ input{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-
   </section>
 
   <section id="p-users" class="hide"><div class="card"><h2>User Management</h2><div class="chips" id="chips"></div><input id="q" placeholder="Search by name or HKA ID"><div class="tw"><div class="tb" id="ul"></div></div></div></section>
-  <section id="p-reports" class="hide"><div class="card"><h2>Reports</h2><div id="rl"></div></div></section>
+  <section id="p-reports" class="hide"><div class="card"><div class="hd"><h2>Reports</h2><button class="go r" id="clr">Remove all resolved</button></div><div id="rl"></div></div></section>
   <section id="p-set" class="hide"><div class="card"><h2>App Settings</h2><div class="tg">📝<span>New Account Registration<br><small style="color:#6b7a99">Turn off to stop anyone from creating a new account</small></span><button class="sw" id="reg2"></button></div></div></section>
 </main>
 </div>
@@ -140,7 +141,7 @@ input{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyBE4qvWjxsNVme4irCRCi_oi3vA6IZHQkg",authDomain:"hka-messenger.firebaseapp.com",projectId:"hka-messenger",storageBucket:"hka-messenger.firebasestorage.app",messagingSenderId:"993549769194",appId:"1:993549769194:web:97982cfc9b5be617467a93"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -162,9 +163,11 @@ onAuthStateChanged(auth,u=>{
   unsubs.push(onSnapshot(doc(db,"settings","app"),s=>{open=!s.data()?.regClosed;["reg","reg2"].forEach(i=>$(i).classList.toggle("on",open))},fail));
 });
 
-const go=p=>{["home","users","reports","set"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
+const go=(p,push=true)=>{if(push&&history.state?.p!==p)history.pushState({p},"");["home","users","reports","set"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
   document.querySelectorAll(".ni[data-p]").forEach(n=>n.classList.toggle("on",n.dataset.p===p));
   $("side").classList.remove("open");$("ov").classList.add("hide")};
+history.replaceState({p:"home"},"");
+addEventListener("popstate",e=>go(e.state?.p||"home",false));
 document.querySelectorAll(".ni[data-p]").forEach(n=>n.onclick=()=>{if(n.dataset.p==="users")uf="all";go(n.dataset.p);draw()});
 document.querySelectorAll(".ni[data-soon]").forEach(n=>n.onclick=()=>toast("Coming soon"));
 document.querySelectorAll("[data-go]").forEach(n=>n.onclick=()=>go(n.dataset.go));
@@ -206,10 +209,11 @@ function draw(){
   $("ul").innerHTML=head+byNew.filter(u=>(uf==="all"||(uf==="online"&&isOn(u))||(uf==="blocked"&&isSus(u)))&&(!q||String(u.name||"").toLowerCase().includes(q)||String(u.hkaId||"").toLowerCase().includes(q))).map(urow).join("");
   $("rl").innerHTML=reports.length?reports.map(r=>`<div class="rp"><b>${esc(r.targetName||r.target)}</b> <span class="tag ${isOpen(r)?"b":""}">${isOpen(r)?"Open":"Resolved"}</span>
    <p>${esc(r.why)}</p><p class="lg">Reported by ${esc(r.byName||r.by)} • ${rel(r.at)}</p>
-   ${isOpen(r)?`<button class="go" data-done="${r.id}">Mark resolved</button>`:""}${isOpen(r)&&r.target?`<button class="go r" data-bt="${esc(r.target)}">Block user 7 days</button>`:""}</div>`).join(""):"<p class='lg'>No reports.</p>";
+   ${isOpen(r)?`<button class="go" data-done="${r.id}">Mark resolved</button>`:""}${isOpen(r)&&r.target?`<button class="go r" data-bt="${esc(r.target)}">Block user 7 days</button>`:""}<button class="go r" data-del="${r.id}">Remove</button></div>`).join(""):"<p class='lg'>No reports.</p>";
   $("chips").innerHTML=[["all","All"],["online","Online"],["blocked","Blocked"]].map(([k,t])=>`<button class="chip${uf===k?" on":""}" data-uf="${k}">${t}</button>`).join("");
   chart()}
 $("q").oninput=draw;
+$("clr").onclick=async()=>{const r=reports.filter(x=>!isOpen(x));if(!r.length)return toast("No resolved reports");if(confirm("Remove "+r.length+" resolved reports permanently?"))await Promise.all(r.map(x=>deleteDoc(doc(db,"reports",x.id))))};
 
 document.addEventListener("click",async e=>{const d=e.target.dataset||{};
   const st=e.target.closest(".st");if(st){const k=st.dataset.st;if(k==="reports")return go("reports");uf=k;go("users");return draw()}
@@ -217,6 +221,7 @@ document.addEventListener("click",async e=>{const d=e.target.dataset||{};
   if(d.lift)return updateDoc(doc(db,"users",d.lift),{suspendedUntil:0});
   if(d.sus){const n=Number(prompt("Block for how many days? (36500 = permanent)","7"));if(n>0)updateDoc(doc(db,"users",d.sus),{suspendedUntil:Date.now()+n*864e5});return}
   if(d.info){const u=users.find(x=>x.id===d.info);return alert(`${u.name||""}\n${u.hkaId||""}\nJoined: ${u.createdAt?new Date(u.createdAt).toLocaleString():""}`)}
+  if(d.del){if(confirm("Remove this report permanently?"))deleteDoc(doc(db,"reports",d.del));return}
   if(d.done)return updateDoc(doc(db,"reports",d.done),{status:"resolved"});
   if(d.bt&&confirm("Block this user for 7 days?"))updateDoc(doc(db,"users",d.bt),{suspendedUntil:Date.now()+7*864e5})});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
