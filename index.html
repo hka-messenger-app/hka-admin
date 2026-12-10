@@ -72,6 +72,7 @@ input{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-
 .st small{display:block;font-size:14px;margin-top:4px;opacity:.95}
 .st{cursor:pointer}.chips{display:flex;gap:8px;margin:6px 0 4px}.chip{padding:7px 18px;border-radius:99px;background:#eef3fb;color:#1d4ed8;font-weight:600;font-size:14px}.chip.on{background:#1f63e8;color:#fff}
 .go.r{background:#ef2f3c}
+.chips{flex-wrap:wrap}.card{min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -134,15 +135,19 @@ input{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-
   <section id="p-users" class="hide"><div class="card"><h2>User Management</h2><div class="chips" id="chips"></div><input id="q" placeholder="Search by name or HKA ID"><div class="tw"><div class="tb" id="ul"></div></div></div></section>
   <section id="p-reports" class="hide"><div class="card"><div class="hd"><h2>Reports</h2><button class="go r" id="clr">Remove all resolved</button></div><div id="rl"></div></div></section>
   <section id="p-set" class="hide"><div class="card"><h2>App Settings</h2><div class="tg">📝<span>New Account Registration<br><small style="color:#6b7a99">Turn off to stop anyone from creating a new account</small></span><button class="sw" id="reg2"></button></div></div></section>
-  <section id="p-posts" class="hide"><div class="card"><h2>Posts &amp; Notes</h2><p class="lg">Latest comments on notes/posts. You can remove anything that breaks the rules.</p><div id="pl"></div></div></section>
-  <section id="p-msgs" class="hide"><div class="card"><h2>Messages</h2>
-    <div class="tg">💬<span>Total chats</span><b id="m1">–</b></div>
-    <div class="tg">📝<span>Note/post comments</span><b id="m2">–</b></div>
-    <div class="tg">👥<span>Total users</span><b id="m3">–</b></div>
-    <p class="lg" style="margin-top:10px">Private chat content is not shown here, to protect users' privacy. Only totals are displayed.</p></div></section>
+  <section id="p-posts" class="hide"><div class="card"><h2>Posts &amp; Notes</h2><div class="chips" id="ptabs"></div><div id="pl"></div></div></section>
+  <section id="p-msgs" class="hide">
+    <div class="card"><h2>Messages</h2>
+      <div class="tg">💬<span>Total chats</span><b id="m1">–</b></div>
+      <div class="tg">📝<span>Note/post comments</span><b id="m2">–</b></div>
+      <div class="tg">👥<span>Total users</span><b id="m3">–</b></div>
+      <p class="lg" style="margin-top:10px">You can only see your own conversations as admin. Other users' private chats are not shown, to protect their privacy.</p></div>
+    <div class="card" id="mlist" style="margin-top:14px"><h2>Chat with users</h2><input id="mq" placeholder="Search user by name or HKA ID"><div id="mcl"></div></div>
+    <div class="card hide" id="mthr" style="margin-top:14px"><div class="hd"><h2 id="mth"></h2><button class="lk" id="mtb">← Back</button></div><div id="mtm" style="max-height:55vh;overflow:auto"></div><input id="mti" placeholder="Write a message"><button class="go" id="mts">Send</button></div>
+  </section>
   <section id="p-notif" class="hide"><div class="card"><h2>Notifications</h2>
-    <p class="lg">Announcement for all users (saved to settings/announcement):</p>
-    <input id="annt" placeholder="Write an announcement"><button class="go" id="annb">Save announcement</button>
+    <p class="lg">Notice for all users. It pops up once in the HKA Connect app:</p>
+    <input id="annt" placeholder="Write an announcement"><button class="go" id="annb">Send notice to everyone</button> <button class="go r" id="annx">Remove current notice</button>
     <p class="lg" id="annc" style="margin-top:8px"></p></div>
     <div class="card" style="margin-top:14px"><h2>Needs attention</h2><div id="nf"></div></div></section>
   <section id="p-sec" class="hide"><div class="card"><h2>Security</h2>
@@ -160,11 +165,11 @@ input{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc,query,limit,getCountFromServer} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc,query,limit,getCountFromServer,getDoc,where,orderBy,addDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyBE4qvWjxsNVme4irCRCi_oi3vA6IZHQkg",authDomain:"hka-messenger.firebaseapp.com",projectId:"hka-messenger",storageBucket:"hka-messenger.firebasestorage.app",messagingSenderId:"993549769194",appId:"1:993549769194:web:97982cfc9b5be617467a93"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let users=[],reports=[],notes=[],noteErr="",open=true,unsubs=[],uf="all";
+let users=[],reports=[],notes=[],noteErr="",myChats=[],thr=null,thrMsgs=[],thrUn=null,thrErr="",thrShown=-1,notice=null,posts=[],pcom=[],pErr="",pt="posts",PIC={},open=true,unsubs=[],uf="all";
 const toast=m=>{const t=$("toast");t.textContent=m;t.classList.remove("hide");setTimeout(()=>t.classList.add("hide"),2200)};
 const rel=t=>{if(!t)return"";const m=Math.round((Date.now()-t)/6e4);return m<1?"just now":m<60?m+"m ago":m<1440?Math.round(m/60)+"h ago":Math.round(m/1440)+"d ago"};
 const isOn=u=>!u.hideLastSeen&&Date.now()-(u.lastSeen||0)<120000;
@@ -174,13 +179,16 @@ const av=u=>u.photo?`<img class="av" src="${esc(u.photo)}" alt="">`:`<div class=
 $("go").onclick=async()=>{$("err").textContent="";try{await signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value)}catch(e){$("err").textContent="Login failed. Check the email and password."}};
 $("me").onclick=()=>{if(confirm("Log out?"))signOut(auth)};
 onAuthStateChanged(auth,u=>{
-  unsubs.forEach(f=>f());unsubs=[];
+  unsubs.forEach(f=>f());unsubs=[];if(thrUn){thrUn();thrUn=null}thr=null;
   $("login").classList.toggle("hide",!!u);$("app").classList.toggle("hide",!u);if(!u)return;
   const fail=e=>toast("Could not read data: "+e.code);
   unsubs.push(onSnapshot(collection(db,"users"),s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));draw()},fail));
   unsubs.push(onSnapshot(collection(db,"reports"),s=>{reports=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));draw()},fail));
-  unsubs.push(onSnapshot(query(collection(db,"noteComments"),limit(200)),s=>{noteErr="";notes=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||b.createdAt||0)-(a.at||a.createdAt||0));draw()},e=>{noteErr=e.code;draw()}));
-  unsubs.push(onSnapshot(doc(db,"settings","app"),s=>{open=!s.data()?.regClosed;["reg","reg2","reg3"].forEach(i=>$(i).classList.toggle("on",open))},fail));
+  unsubs.push(onSnapshot(query(collection(db,"noteComments"),limit(200)),s=>{noteErr="";notes=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.t||0)-(a.t||0));draw()},e=>{noteErr=e.code;draw()}));
+  unsubs.push(onSnapshot(query(collection(db,"posts"),limit(200)),s=>{pErr="";posts=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.t||0)-(a.t||0));draw()},e=>{pErr=e.code;draw()}));
+  unsubs.push(onSnapshot(query(collection(db,"postComments"),limit(500)),s=>{pcom=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.t||0)-(a.t||0));draw()},e=>{pErr=e.code;draw()}));
+  unsubs.push(onSnapshot(query(collection(db,"chats"),where("members","array-contains",u.uid)),s=>{myChats=s.docs.map(d=>({id:d.id,...d.data()}));more()},e=>{myChats=[];thrErr=e.code;more()}));
+  unsubs.push(onSnapshot(doc(db,"settings","app"),s=>{open=!s.data()?.regClosed;notice=s.data()?.notice||null;["reg","reg2","reg3"].forEach(i=>$(i).classList.toggle("on",open));draw()},fail));
 });
 
 const go=(p,push=true)=>{if(push&&history.state?.p!==p)history.pushState({p},"");["home","users","reports","set","posts","msgs","notif","sec","log"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
@@ -235,27 +243,55 @@ function draw(){
 const tm=t=>t?new Date(t).toLocaleString():"";
 async function cnt(){try{$("m1").textContent=(await getCountFromServer(collection(db,"chats"))).data().count}catch(e){$("m1").textContent="No access"}}
 function more(){
-  $("pl").innerHTML=notes.length?notes.map(c=>`<div class="rp"><b>${esc(c.name||c.byName||c.by||"User")}</b> <span class="lg">${rel(c.at||c.createdAt||c.time)}</span><p>${esc(c.text||c.comment||c.msg||c.body||"(no text)")}</p><button class="go r" data-delnc="${c.id}">Remove</button></div>`).join(""):`<p class="lg">${noteErr?"Could not read: "+esc(noteErr):"Nothing here yet."}</p>`;
+  const nm=id=>(users.find(u=>u.id===id)||{}).name||"Unknown";
+  $("ptabs").innerHTML=[["posts","Posts ("+posts.length+")"],["pcom","Post comments ("+pcom.length+")"],["notes","Notes"],["ncom","Note comments ("+notes.length+")"]].map(([k,t])=>`<button class="chip${pt===k?" on":""}" data-pt="${k}">${t}</button>`).join("");
+  const cm=(c,kind,who)=>`<div class="rp"><b>${esc(c.name||nm(c.from))}</b> <span class="lg">→ ${esc(who)} • ${rel(c.t)}</span>${c.replyTo?'<span class="lg"> (reply)</span>':""}<p>${esc(c.text||"(no text)")}</p><button class="go r" data-${kind}="${c.id}">Remove</button></div>`;
+  let h="";
+  if(pt==="posts")h=posts.map(x=>{const cs=pcom.filter(c=>c.post===x.id);return `<div class="rp"><b>${esc(x.name||nm(x.owner))}</b> <span class="lg">${esc((users.find(u=>u.id===x.owner)||{}).hkaId||"")} • ${rel(x.t)} • ❤ ${(x.likes||[]).length} • 💬 ${cs.length}</span><p>${esc(x.cap||"(no caption)")}</p>${x.img===false?"":`<div id="im-${x.id}">${PIC[x.id]?`<img src="${PIC[x.id]}" style="max-width:240px;border-radius:10px">`:`<button class="go" style="padding:6px 14px;font-size:13px" data-img="${x.id}">Show photo</button>`}</div>`}${cs.map(c=>`<p class="lg" style="border-left:3px solid #c7d6f5;padding-left:8px"><b>${esc(c.name||nm(c.from))}</b>: ${esc(c.text)} <button class="lk" data-delpc="${c.id}">✕</button></p>`).join("")}<button class="go r" style="margin-top:6px" data-delp="${x.id}">Remove post</button></div>`}).join("");
+  else if(pt==="pcom")h=pcom.map(c=>cm(c,"delpc","post by "+nm(c.owner))).join("");
+  else if(pt==="notes")h=users.filter(u=>u.note&&Date.now()-(u.noteAt||0)<864e5).sort((a,b)=>(b.noteAt||0)-(a.noteAt||0)).map(u=>`<div class="rp"><b>${esc(u.name||"No name")}</b> <span class="lg">${esc(u.hkaId||"")} • ${rel(u.noteAt)}</span><p>${esc(u.note)}</p></div>`).join("")||"";
+  else h=notes.map(c=>cm(c,"delnc","note of "+nm(c.owner))).join("");
+  $("pl").innerHTML=h||`<p class="lg">${pErr||noteErr?"Could not read: "+esc(pErr||noteErr):"Nothing here yet."}</p>`;
   $("m2").textContent=notes.length>=200?"200+":notes.length;$("m3").textContent=users.length;
   const op=reports.filter(isOpen),sus=users.filter(isSus),week=users.filter(u=>(u.createdAt||0)>Date.now()-6048e5);
   $("nf").innerHTML=[...op.map(r=>`<div class="ac"><i style="--c:#ef2f3c">🚨</i><div><b>Open report: ${esc(r.targetName||r.target)}</b><span>${esc(r.why)} • ${rel(r.at)}</span></div></div>`),...week.map(u=>`<div class="ac"><i style="--c:#2563eb">👤</i><div><b>New user: ${esc(u.name||"No name")}</b><span>${esc(u.hkaId||"")} • ${rel(u.createdAt)}</span></div></div>`)].join("")||"<p class='lg'>All clear.</p>";
+  const me=auth.currentUser?.uid;
+  $("annc").textContent=notice&&notice.text?"Current notice ("+rel(notice.at)+"): "+notice.text:"No active notice.";
+  $("mlist").classList.toggle("hide",!!thr);$("mthr").classList.toggle("hide",!thr);
+  if(thr){const o=users.find(u=>u.id===thr.uid)||{};$("mth").textContent=(o.name||"User")+(o.hkaId?" • "+o.hkaId:"");
+    $("mtm").innerHTML=thrMsgs.length?thrMsgs.map(m=>{const mine=m.from===me;return `<div style="display:flex;justify-content:${mine?"flex-end":"flex-start"};margin:6px 0"><div style="max-width:75%;padding:8px 12px;border-radius:14px;background:${mine?"#1f63e8":"#eef3fb"};color:${mine?"#fff":"#0f1b3d"}">${m.del?"(deleted)":m.img?"📷 Photo":m.voice?"🎤 Voice message":esc(m.text)}<div style="font-size:11px;opacity:.7">${rel(m.at)}</div></div></div>`}).join(""):`<p class="lg">${thrErr?"Could not read: "+esc(thrErr):"No messages yet. Say hello!"}</p>`;
+    if(thrMsgs.length!==thrShown){thrShown=thrMsgs.length;$("mtm").scrollTop=1e9}}
+  else{const qq=$("mq").value.trim().toLowerCase(),nmOf=id=>(users.find(u=>u.id===id)||{}).name||"User";
+    const conv=myChats.filter(c=>c.lastAt&&(c.members||[]).length===2&&!c.isGroup).sort((a,b)=>b.lastAt-a.lastAt).map(c=>({o:c.members.find(x=>x!==me),c})).filter(x=>x.o&&(!qq||nmOf(x.o).toLowerCase().includes(qq)));
+    const ul=users.filter(u=>u.id!==me&&(!qq||String(u.name||"").toLowerCase().includes(qq)||String(u.hkaId||"").toLowerCase().includes(qq))).slice(0,40);
+    $("mcl").innerHTML=(conv.length?`<p class="lg" style="margin-top:8px">Your conversations</p>`+conv.map(x=>`<div class="rp" style="cursor:pointer" data-open="${esc(x.o)}"><b>${esc(nmOf(x.o))}</b> <span class="lg">${rel(x.c.lastAt)}</span><p class="lg">${esc(x.c.last||"")}</p></div>`).join(""):"")+`<p class="lg" style="margin-top:8px">All users</p>`+(ul.map(u=>`<div class="rp" style="cursor:pointer;display:flex;gap:10px;align-items:center" data-open="${esc(u.id)}">${av(u)}<div><b>${esc(u.name||"No name")}</b><p class="lg" style="margin:0">${esc(u.hkaId||"")}</p></div></div>`).join("")||"<p class='lg'>No users found.</p>")}
   $("se").textContent=auth.currentUser?.email||"";$("sb").textContent=sus.length;$("so").textContent=op.length;
   $("sl").innerHTML=sus.length?head+sus.map(urow).join(""):"<p class='lg'>No blocked users.</p>";
   const ev=[...users.filter(u=>u.createdAt).map(u=>({t:u.createdAt,c:"#2563eb",i:"👤",h:"New user registered",s:u.name})),
     ...reports.filter(r=>r.at).map(r=>({t:r.at,c:"#ef2f3c",i:"🚨",h:(isOpen(r)?"User reported":"Report resolved"),s:r.targetName||r.target})),
     ...sus.map(u=>({t:Date.now(),c:"#7a1fd0",i:"🚫",h:"User blocked until "+tm(u.suspendedUntil),s:u.name}))].sort((a,b)=>b.t-a.t).slice(0,50);
   $("al").innerHTML=ev.length?ev.map(a=>`<div class="ac"><i style="--c:${a.c}">${a.i}</i><div><b>${a.h}</b><span>${esc(a.s)} • ${a.h.startsWith("User blocked")?"now":rel(a.t)}</span></div></div>`).join(""):"<p class='lg'>No activity yet.</p>"}
-$("annb").onclick=async()=>{const t=$("annt").value.trim();if(!t)return toast("Write something first");try{await setDoc(doc(db,"settings","announcement"),{text:t,at:Date.now()});$("annc").textContent="Saved: "+t;$("annt").value=""}catch(e){toast("Could not save: "+e.code)}};
+function openThr(uid){const me=auth.currentUser.uid;thrUn&&thrUn();thr={uid,cid:[me,uid].sort().join("_")};thrMsgs=[];thrErr="";thrShown=-1;thrUn=onSnapshot(query(collection(db,"chats",thr.cid,"messages"),orderBy("at")),s=>{thrMsgs=s.docs.map(d=>({id:d.id,...d.data()}));more()},e=>{thrErr=e.code;more()});more()}
+$("mtb").onclick=()=>{thrUn&&thrUn();thrUn=null;thr=null;more()};
+async function sendThr(){const t=$("mti").value.trim();if(!t||!thr)return;const me=auth.currentUser.uid,o=users.find(u=>u.id===thr.uid)||{},mn=(users.find(u=>u.id===me)||{}).name||"Admin";$("mti").value="";try{await setDoc(doc(db,"chats",thr.cid),{members:[me,thr.uid],names:{[me]:mn,[thr.uid]:o.name||""},last:t.slice(0,80),lastAt:Date.now(),lastBy:me},{merge:true});await addDoc(collection(db,"chats",thr.cid,"messages"),{from:me,at:Date.now(),text:t})}catch(e){$("mti").value=t;toast("Could not send: "+e.code)}}
+$("mts").onclick=sendThr;$("mti").onkeydown=e=>{if(e.key==="Enter")sendThr()};$("mq").oninput=more;
+$("annb").onclick=async()=>{const t=$("annt").value.trim();if(!t)return toast("Write something first");if(!confirm("Send this notice to ALL users?"))return;try{await setDoc(doc(db,"settings","app"),{notice:{text:t,at:Date.now()}},{merge:true});$("annt").value="";toast("Notice sent")}catch(e){toast("Could not send: "+e.code)}};
+$("annx").onclick=async()=>{try{await setDoc(doc(db,"settings","app"),{notice:{text:"",at:Date.now()}},{merge:true});toast("Notice removed")}catch(e){toast("Failed: "+e.code)}};
 $("lo").onclick=()=>{if(confirm("Log out?"))signOut(auth)};
 $("q").oninput=draw;
 $("clr").onclick=async()=>{const r=reports.filter(x=>!isOpen(x));if(!r.length)return toast("No resolved reports");if(confirm("Remove "+r.length+" resolved reports permanently?"))await Promise.all(r.map(x=>deleteDoc(doc(db,"reports",x.id))))};
 
 document.addEventListener("click",async e=>{const d=e.target.dataset||{};
+  const op=e.target.closest("[data-open]");if(op)return openThr(op.dataset.open);
   const st=e.target.closest(".st");if(st){const k=st.dataset.st;if(k==="reports")return go("reports");uf=k;go("users");return draw()}
   if(d.uf){uf=d.uf;return draw()}
   if(d.lift)return updateDoc(doc(db,"users",d.lift),{suspendedUntil:0});
   if(d.sus){const n=Number(prompt("Block for how many days? (36500 = permanent)","7"));if(n>0)updateDoc(doc(db,"users",d.sus),{suspendedUntil:Date.now()+n*864e5});return}
   if(d.info){const u=users.find(x=>x.id===d.info);return alert(`${u.name||""}\n${u.hkaId||""}\nJoined: ${u.createdAt?new Date(u.createdAt).toLocaleString():""}`)}
+  if(d.pt){pt=d.pt;return draw()}
+  if(d.img){const id=d.img;e.target.textContent="Loading...";try{const sn=await getDoc(doc(db,"postImgs",id));PIC[id]=sn.exists()?(sn.data().d||""):""}catch(x){PIC[id]=""}if(!PIC[id])e.target.textContent="Photo not found";else draw();return}
+  if(d.delp){if(confirm("Remove this post permanently?")){deleteDoc(doc(db,"posts",d.delp));deleteDoc(doc(db,"postImgs",d.delp)).catch(()=>{});pcom.filter(c=>c.post===d.delp).forEach(c=>deleteDoc(doc(db,"postComments",c.id)).catch(()=>{}))}return}
+  if(d.delpc){if(confirm("Remove this comment permanently?"))deleteDoc(doc(db,"postComments",d.delpc));return}
   if(d.delnc){if(confirm("Remove this comment permanently?"))deleteDoc(doc(db,"noteComments",d.delnc));return}
   if(d.del){if(confirm("Remove this report permanently?"))deleteDoc(doc(db,"reports",d.del));return}
   if(d.done)return updateDoc(doc(db,"reports",d.done),{status:"resolved"});
