@@ -120,6 +120,19 @@ body.glass #ch [stroke="#1d4ed8"]{stroke:#5aa8ff}body.glass #ch [fill="#1d4ed8"]
 .bnr i{font-style:normal;font-size:26px}.bnr b{display:block;font-size:15px}.bnr span{display:block;font-size:13px;color:#cfe3ff;max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @keyframes bin{from{transform:translateY(-12px);opacity:0}to{transform:none;opacity:1}}
 body.glass #permst{color:#a9c0ec!important}
+
+/* ===== Notices: form + chat bubbles ===== */
+textarea,select{font:inherit;width:100%;padding:11px 14px;border:1px solid #ccd6e8;border-radius:10px;margin:6px 0;background:#fff;color:#0f1b3d}
+textarea{min-height:90px;resize:vertical}
+.thh{cursor:pointer}.thh p{margin:4px 0 0}
+.chat{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height:320px;overflow:auto}
+.mb{max-width:80%;padding:8px 12px;border-radius:14px;font-size:14px;word-break:break-word}.mb p{margin:0}
+.mb small{display:block;font-size:11px;opacity:.7;margin-top:2px}
+.mb.me{align-self:flex-end;background:#1f63e8;color:#fff}.mb.them{align-self:flex-start;background:#eef3fb;color:#0f1b3d}
+.rbox{display:flex;gap:8px;align-items:center}.rbox input{margin:0}.rbox .go{flex:none}
+body.glass textarea,body.glass select{background:rgba(255,255,255,.1);border-color:rgba(150,200,255,.4);color:#fff}
+body.glass textarea::placeholder{color:#a9c0ec}body.glass select option{color:#0f1b3d}
+body.glass .mb.them{background:rgba(255,255,255,.16);color:#fff}
 </style>
 </head>
 <body>
@@ -195,7 +208,13 @@ body.glass #permst{color:#a9c0ec!important}
     <div class="tg">💬<span>Total chats</span><b id="m1">–</b></div>
     <div class="tg">📝<span>Note/post comments</span><b id="m2">–</b></div>
     <div class="tg">👥<span>Total users</span><b id="m3">–</b></div>
-    <p class="lg" style="margin-top:10px">Private chat content is not shown here, to protect users' privacy. Only totals are displayed.</p></div></section>
+    <p class="lg" style="margin-top:10px">Private chat content is not shown here, to protect users' privacy. Only totals are displayed.</p></div>
+    <div class="card" style="margin-top:14px"><h2>Send a notice</h2>
+      <p class="lg">The user receives it as a notification in their app and can reply to it.</p>
+      <select id="mto"></select>
+      <textarea id="mtx" placeholder="Write a message"></textarea>
+      <button class="go" id="msend">Send notice</button></div>
+    <div class="card" style="margin-top:14px"><h2>Conversations</h2><div id="mth"></div></div></section>
   <section id="p-notif" class="hide"><div class="card"><h2>Notifications</h2>
     <p class="lg">Announcement for all users (saved to settings/announcement):</p>
     <input id="annt" placeholder="Write an announcement"><button class="go" id="annb">Save announcement</button>
@@ -222,7 +241,7 @@ body.glass #permst{color:#a9c0ec!important}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc,query,limit,getCountFromServer} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc,query,limit,getCountFromServer,addDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyBE4qvWjxsNVme4irCRCi_oi3vA6IZHQkg",authDomain:"hka-messenger.firebaseapp.com",projectId:"hka-messenger",storageBucket:"hka-messenger.firebasestorage.app",messagingSenderId:"993549769194",appId:"1:993549769194:web:97982cfc9b5be617467a93"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -234,7 +253,7 @@ const isSus=u=>(u.suspendedUntil||0)>Date.now(),isOpen=r=>r.status!=="resolved";
 const av=u=>u.photo?`<img class="av" src="${esc(u.photo)}" alt="">`:`<div class="av">${esc((u.name||"?")[0])}</div>`;
 
 /* ===== Live notifications (while the app is open) ===== */
-let seen={users:0,reports:0,notes:0,set:0},alerts=[],lastKey={},snd=true,askedPerm=false,ac=null;
+let seen={users:0,reports:0,notes:0,set:0,msgs:0},alerts=[],lastKey={},snd=true,askedPerm=false,ac=null;
 try{alerts=JSON.parse(localStorage.getItem("hkaAlerts")||"[]");snd=localStorage.getItem("hkaSnd")!=="0"}catch(e){}
 const unlockAudio=()=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume()}catch(e){}};
 addEventListener("pointerdown",unlockAudio,{capture:true});
@@ -276,6 +295,8 @@ function chg(k,s){
       const o=reports.find(x=>x.id===d.id)||{},nm=d.targetName||d.target||"User";
       if(c.type==="added")notify("🚨","New report",nm+(d.why?" — "+d.why:""),"reports");
       else if(c.type==="modified"&&o.status!=="resolved"&&d.status==="resolved")notify("✅","Report resolved",nm,"reports");
+    }else if(k==="msgs"){
+      if(c.type==="added"&&d.from==="user")notify("💬","Reply from "+(d.name||mName(d.uid)),d.text||"","msgs");
     }else if(k==="notes"){
       if(c.type==="added")notify("💬","New comment",(d.name||d.byName||d.by||"User")+": "+(d.text||d.comment||d.msg||d.body||"(no text)"),"posts");
     }
@@ -296,16 +317,55 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)renderLA()});
 
+/* ===== Admin -> user notices (with replies) ===== */
+let msgsAll=[],msgErr="",openT=null,drafts={},sigT="",sigS="";
+const mName=uid=>users.find(x=>x.id===uid)?.name||"User";
+function drawMsgs(){
+  const sel=$("mto"),th=$("mth");if(!sel||!th)return;
+  const ss=users.map(u=>u.id+"|"+u.name+"|"+u.hkaId).join(";");
+  if(ss!==sigS){sigS=ss;const cur=sel.value;
+    sel.innerHTML=`<option value="__all">📢 All users</option>`+[...users].sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).map(u=>`<option value="${esc(u.id)}">${esc(u.name||"No name")}${u.hkaId?" • "+esc(u.hkaId):""}</option>`).join("");
+    sel.value=cur||"__all";if(!sel.value)sel.value="__all"}
+  const st=msgErr+"#"+openT+"#"+msgsAll.map(m=>m.id+(m.read?1:0)).join(",")+"#"+users.map(u=>u.name).join(",");
+  if(st===sigT)return;sigT=st;
+  const hadFocus=document.activeElement&&document.activeElement.id==="rin";
+  const g={};msgsAll.forEach(m=>{(g[m.uid]=g[m.uid]||[]).push(m)});
+  const ids=Object.keys(g).sort((a,b)=>g[b][g[b].length-1].at-g[a][g[a].length-1].at);
+  th.innerHTML=msgErr?`<p class="lg">Could not read messages: ${esc(msgErr)}. Check the Firestore rules for the adminMessages collection.</p>`:ids.length?ids.map(uid=>{
+    const ms=g[uid],last=ms[ms.length-1],un=ms.filter(m=>m.from==="user"&&!m.read).length;
+    return `<div class="rp"><div class="thh" data-open="${esc(uid)}"><b>${esc(mName(uid))}</b> ${un?`<span class="tag b">${un} new</span>`:""}<p class="lg">${last.from==="admin"?"You: ":""}${esc((last.text||"").slice(0,60))} • ${rel(last.at)}</p></div>`+
+      (openT===uid?`<div class="chat">${ms.map(m=>`<div class="mb ${m.from==="admin"?"me":"them"}"><p>${esc(m.text)}</p><small>${rel(m.at)}</small></div>`).join("")}</div><div class="rbox"><input id="rin" placeholder="Reply…" value="${esc(drafts[uid]||"")}"><button class="go" data-rsend="${esc(uid)}">Send</button></div>`:"")+`</div>`}).join(""):"<p class='lg'>No notices sent yet.</p>";
+  if(openT){const c=th.querySelector(".chat");if(c)c.scrollTop=c.scrollHeight;if(hadFocus){const r=$("rin");r&&r.focus()}}
+}
+async function sendMsg(uid,text,name){await addDoc(collection(db,"adminMessages"),{uid,name:name||"",from:"admin",text,at:Date.now(),read:false,kind:"notice"})}
+document.addEventListener("input",e=>{if(e.target.id==="rin"&&openT)drafts[openT]=e.target.value});
+document.addEventListener("click",async e=>{
+  const o=e.target.closest("[data-open]");
+  if(o){const uid=o.dataset.open;openT=openT===uid?null:uid;drawMsgs();
+    if(openT)msgsAll.filter(m=>m.uid===uid&&m.from==="user"&&!m.read).forEach(m=>updateDoc(doc(db,"adminMessages",m.id),{read:true}).catch(()=>{}));return}
+  if(e.target.id==="msend"){
+    const to=$("mto").value,tx=$("mtx").value.trim();if(!tx)return toast("Write a message first");
+    try{
+      if(to==="__all"){if(!users.length)return toast("No users yet");if(!confirm("Send this notice to all "+users.length+" users?"))return;await Promise.all(users.map(u=>sendMsg(u.id,tx,u.name)))}
+      else await sendMsg(to,tx,mName(to));
+      $("mtx").value="";toast("Sent ✓")}catch(x){toast("Could not send: "+(x.code||x.message))}
+    return}
+  const r=e.target.closest("[data-rsend]");
+  if(r){const uid=r.dataset.rsend,i=$("rin"),tx=(i?i.value:"").trim();if(!tx)return;
+    try{await sendMsg(uid,tx,mName(uid));drafts[uid]="";if(i)i.value="";toast("Sent ✓")}catch(x){toast("Could not send: "+(x.code||x.message))}}
+});
+
 $("go").onclick=async()=>{$("err").textContent="";try{await signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value)}catch(e){$("err").textContent="Login failed. Check the email and password."}};
 $("me").onclick=()=>{if(confirm("Log out?"))signOut(auth)};
 onAuthStateChanged(auth,u=>{
-  unsubs.forEach(f=>f());unsubs=[];seen={users:0,reports:0,notes:0,set:0};
+  unsubs.forEach(f=>f());unsubs=[];seen={users:0,reports:0,notes:0,set:0,msgs:0};
   $("login").classList.toggle("hide",!!u);$("app").classList.toggle("hide",!u);if(!u)return;
   const fail=e=>toast("Could not read data: "+e.code);
   unsubs.push(onSnapshot(collection(db,"users"),s=>{chg("users",s);users=s.docs.map(d=>({id:d.id,...d.data()}));draw()},fail));
   unsubs.push(onSnapshot(collection(db,"reports"),s=>{chg("reports",s);reports=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));draw()},fail));
   unsubs.push(onSnapshot(query(collection(db,"noteComments"),limit(200)),s=>{chg("notes",s);noteErr="";notes=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||b.createdAt||0)-(a.at||a.createdAt||0));draw()},e=>{noteErr=e.code;draw()}));
   unsubs.push(onSnapshot(doc(db,"settings","app"),s=>{const nv=!s.data()?.regClosed;if(seen.set++&&nv!==open&&!s.metadata.hasPendingWrites)notify("📝",nv?"Registration opened":"Registration closed","New accounts are now "+(nv?"allowed":"stopped"),"set");open=nv;["reg","reg2","reg3"].forEach(i=>$(i).classList.toggle("on",open))},fail));
+  unsubs.push(onSnapshot(collection(db,"adminMessages"),s=>{chg("msgs",s);msgErr="";msgsAll=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.at||0)-(b.at||0));drawMsgs()},e=>{msgErr=e.code;drawMsgs()}));
 });
 
 const go=(p,push=true)=>{if(push&&history.state?.p!==p)history.pushState({p},"");["home","users","reports","set","posts","msgs","notif","sec","log"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
@@ -356,7 +416,7 @@ function draw(){
    <p>${esc(r.why)}</p><p class="lg">Reported by ${esc(r.byName||r.by)} • ${rel(r.at)}</p>
    ${isOpen(r)?`<button class="go" data-done="${r.id}">Mark resolved</button>`:""}${isOpen(r)&&r.target?`<button class="go r" data-bt="${esc(r.target)}">Block user 7 days</button>`:""}<button class="go r" data-del="${r.id}">Remove</button></div>`).join(""):"<p class='lg'>No reports.</p>";
   $("chips").innerHTML=[["all","All"],["online","Online"],["blocked","Blocked"]].map(([k,t])=>`<button class="chip${uf===k?" on":""}" data-uf="${k}">${t}</button>`).join("");
-  chart();more();renderLA()}
+  chart();more();renderLA();drawMsgs()}
 const tm=t=>t?new Date(t).toLocaleString():"";
 async function cnt(){try{$("m1").textContent=(await getCountFromServer(collection(db,"chats"))).data().count}catch(e){$("m1").textContent="No access"}}
 function more(){
