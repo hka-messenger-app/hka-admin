@@ -133,6 +133,17 @@ textarea{min-height:90px;resize:vertical}
 body.glass textarea,body.glass select{background:rgba(255,255,255,.1);border-color:rgba(150,200,255,.4);color:#fff}
 body.glass textarea::placeholder{color:#a9c0ec}body.glass select option{color:#0f1b3d}
 body.glass .mb.them{background:rgba(255,255,255,.16);color:#fff}
+
+/* ===== Posts list ===== */
+.ppost{padding:14px 0;border-bottom:1px solid var(--ln)}.ppost:last-child{border-bottom:0}
+.pcap{margin:6px 0;white-space:pre-wrap;word-break:break-word}
+.ppimg img{max-width:100%;max-height:380px;border-radius:12px;display:block;margin:8px 0}
+.ppst{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.pbtn{border:1px solid var(--ln);background:transparent;color:inherit;border-radius:99px;padding:6px 13px;font:inherit;font-size:13px;cursor:pointer}
+.pbtn.d{color:#ef4444;border-color:#ef4444}
+.pcl2{margin-top:8px;padding-left:12px;border-left:3px solid var(--ln)}
+.pcm{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:6px 0;font-size:14px}
+body.glass .pbtn.d{color:#ff8a94;border-color:#ff8a94}
 </style>
 </head>
 <body>
@@ -203,7 +214,8 @@ body.glass .mb.them{background:rgba(255,255,255,.16);color:#fff}
   <section id="p-users" class="hide"><div class="card"><h2>User Management</h2><div class="chips" id="chips"></div><input id="q" placeholder="Search by name or HKA ID"><div class="tw"><div class="tb" id="ul"></div></div></div></section>
   <section id="p-reports" class="hide"><div class="card"><div class="hd"><h2>Reports</h2><button class="go r" id="clr">Remove all resolved</button></div><div id="rl"></div></div></section>
   <section id="p-set" class="hide"><div class="card"><h2>App Settings</h2><div class="tg">📝<span>New Account Registration<br><small style="color:#6b7a99">Turn off to stop anyone from creating a new account</small></span><button class="sw" id="reg2"></button></div></div></section>
-  <section id="p-posts" class="hide"><div class="card"><h2>Posts &amp; Notes</h2><p class="lg">Latest comments on notes/posts. You can remove anything that breaks the rules.</p><div id="pl"></div></div></section>
+  <section id="p-posts" class="hide"><div class="card"><h2>Posts</h2><p class="lg">Posts shared by users (latest 100). You can open the comments or delete anything that breaks the rules.</p><div id="ppl"></div></div>
+    <div class="card" style="margin-top:14px"><h2>Note comments</h2><p class="lg">Latest comments on notes. You can remove anything that breaks the rules.</p><div id="pl"></div></div></section>
   <section id="p-msgs" class="hide"><div class="card"><h2>Messages</h2>
     <div class="tg">💬<span>Total chats</span><b id="m1">–</b></div>
     <div class="tg">📝<span>Note/post comments</span><b id="m2">–</b></div>
@@ -241,7 +253,7 @@ body.glass .mb.them{background:rgba(255,255,255,.16);color:#fff}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc,query,limit,getCountFromServer,addDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,updateDoc,setDoc,deleteDoc,query,limit,getCountFromServer,addDoc,getDoc,getDocs,where,orderBy,increment} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyBE4qvWjxsNVme4irCRCi_oi3vA6IZHQkg",authDomain:"hka-messenger.firebaseapp.com",projectId:"hka-messenger",storageBucket:"hka-messenger.firebasestorage.app",messagingSenderId:"993549769194",appId:"1:993549769194:web:97982cfc9b5be617467a93"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -253,7 +265,7 @@ const isSus=u=>(u.suspendedUntil||0)>Date.now(),isOpen=r=>r.status!=="resolved";
 const av=u=>u.photo?`<img class="av" src="${esc(u.photo)}" alt="">`:`<div class="av">${esc((u.name||"?")[0])}</div>`;
 
 /* ===== Live notifications (while the app is open) ===== */
-let seen={users:0,reports:0,notes:0,set:0,msgs:0},alerts=[],lastKey={},snd=true,askedPerm=false,ac=null;
+let seen={users:0,reports:0,notes:0,set:0,msgs:0,posts:0},alerts=[],lastKey={},snd=true,askedPerm=false,ac=null;
 try{alerts=JSON.parse(localStorage.getItem("hkaAlerts")||"[]");snd=localStorage.getItem("hkaSnd")!=="0"}catch(e){}
 const unlockAudio=()=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume()}catch(e){}};
 addEventListener("pointerdown",unlockAudio,{capture:true});
@@ -295,6 +307,8 @@ function chg(k,s){
       const o=reports.find(x=>x.id===d.id)||{},nm=d.targetName||d.target||"User";
       if(c.type==="added")notify("🚨","New report",nm+(d.why?" — "+d.why:""),"reports");
       else if(c.type==="modified"&&o.status!=="resolved"&&d.status==="resolved")notify("✅","Report resolved",nm,"reports");
+    }else if(k==="posts"){
+      if(c.type==="added")notify("🖼️","New post",(d.name||"User")+": "+(d.cap||"📷 Photo"),"posts");
     }else if(k==="msgs"){
       if(c.type==="added"&&d.from==="user")notify("💬","Reply from "+(d.name||mName(d.uid)),d.text||"","msgs");
     }else if(k==="notes"){
@@ -355,16 +369,54 @@ document.addEventListener("click",async e=>{
     try{await sendMsg(uid,tx,mName(uid));drafts[uid]="";if(i)i.value="";toast("Sent ✓")}catch(x){toast("Could not send: "+(x.code||x.message))}}
 });
 
+/* ===== Posts (feed posts of users) ===== */
+let postsAll=[],postErr="",sigP="",PIMG={},openPC=null,pcList=[];
+function drawPosts(){
+  const box=$("ppl");if(!box)return;
+  const sg=postErr+"#"+postsAll.map(p=>p.id+"|"+(p.likes||[]).length+"|"+(p.cc||0)+"|"+(p.cap||"")).join(",")+"#"+openPC+"#"+pcList.map(c=>c.id).join(",");
+  if(sg===sigP)return;sigP=sg;
+  box.innerHTML=postErr?`<p class="lg">Could not read posts: ${esc(postErr)}</p>`:postsAll.length?postsAll.map(p=>`<div class="ppost"><div><b>${esc(p.name||"User")}</b> <span class="lg">• ${rel(p.t)}</span></div>`+
+    (p.cap?`<p class="pcap">${esc(p.cap)}</p>`:"")+
+    (p.img?`<div class="ppimg" data-pid="${esc(p.id)}"><span class="lg">Loading photo…</span></div>`:"")+
+    `<div class="ppst"><span>❤️ ${(p.likes||[]).length}</span><button class="pbtn" data-pc="${esc(p.id)}">💬 ${p.cc||0} comments</button><button class="pbtn d" data-pdel="${esc(p.id)}">🗑 Delete</button></div>`+
+    (openPC===p.id?`<div class="pcl2">${pcList.length?pcList.map(c=>`<div class="pcm"><div><b>${esc(c.name||"User")}</b> <span class="lg">• ${rel(c.t)}</span><br>${esc(c.text||"")}</div><button class="pbtn d" data-pcdel="${esc(c.id)}" data-pp="${esc(p.id)}">✕</button></div>`).join(""):"<p class='lg'>No comments.</p>"}</div>`:"")+`</div>`).join(""):"<p class='lg'>No posts yet.</p>";
+  loadPostImgs();
+}
+function loadPostImgs(){
+  document.querySelectorAll(".ppimg[data-pid]").forEach(async el=>{
+    if(el.dataset.ok)return;el.dataset.ok="1";const id=el.dataset.pid;let d=PIMG[id];
+    if(!d){try{const sn=await getDoc(doc(db,"postImgs",id));d=sn.exists()?(sn.data().d||""):""}catch(e){d=""}if(d)PIMG[id]=d}
+    if(!el.isConnected)return;el.innerHTML=d?`<img src="${d}" alt="">`:`<span class="lg">Photo not found</span>`;
+  });
+}
+async function loadPC(id){
+  try{const sn=await getDocs(query(collection(db,"postComments"),where("post","==",id)));pcList=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0))}catch(e){pcList=[];toast("Could not load comments: "+(e.code||""))}
+  drawPosts();
+}
+document.addEventListener("click",async e=>{
+  const c=e.target.closest("[data-pc]");
+  if(c){const id=c.dataset.pc;if(openPC===id){openPC=null;pcList=[];drawPosts()}else{openPC=id;pcList=[];drawPosts();loadPC(id)}return}
+  const d=e.target.closest("[data-pdel]");
+  if(d){const id=d.dataset.pdel;if(!confirm("Delete this post and its comments?"))return;
+    try{await deleteDoc(doc(db,"posts",id));deleteDoc(doc(db,"postImgs",id)).catch(()=>{});
+      getDocs(query(collection(db,"postComments"),where("post","==",id))).then(sn=>sn.docs.forEach(x=>deleteDoc(x.ref).catch(()=>{}))).catch(()=>{});
+      if(openPC===id){openPC=null;pcList=[]}toast("Post deleted")}catch(x){toast("Could not delete: "+(x.code||x.message))}return}
+  const k=e.target.closest("[data-pcdel]");
+  if(k){const cid=k.dataset.pcdel,pid=k.dataset.pp;
+    try{await deleteDoc(doc(db,"postComments",cid));updateDoc(doc(db,"posts",pid),{cc:increment(-1)}).catch(()=>{});pcList=pcList.filter(x=>x.id!==cid);drawPosts();toast("Comment deleted")}catch(x){toast("Could not delete: "+(x.code||x.message))}}
+});
+
 $("go").onclick=async()=>{$("err").textContent="";try{await signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value)}catch(e){$("err").textContent="Login failed. Check the email and password."}};
 $("me").onclick=()=>{if(confirm("Log out?"))signOut(auth)};
 onAuthStateChanged(auth,u=>{
-  unsubs.forEach(f=>f());unsubs=[];seen={users:0,reports:0,notes:0,set:0,msgs:0};
+  unsubs.forEach(f=>f());unsubs=[];seen={users:0,reports:0,notes:0,set:0,msgs:0,posts:0};
   $("login").classList.toggle("hide",!!u);$("app").classList.toggle("hide",!u);if(!u)return;
   const fail=e=>toast("Could not read data: "+e.code);
   unsubs.push(onSnapshot(collection(db,"users"),s=>{chg("users",s);users=s.docs.map(d=>({id:d.id,...d.data()}));draw()},fail));
   unsubs.push(onSnapshot(collection(db,"reports"),s=>{chg("reports",s);reports=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));draw()},fail));
   unsubs.push(onSnapshot(query(collection(db,"noteComments"),limit(200)),s=>{chg("notes",s);noteErr="";notes=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||b.createdAt||0)-(a.at||a.createdAt||0));draw()},e=>{noteErr=e.code;draw()}));
   unsubs.push(onSnapshot(doc(db,"settings","app"),s=>{const nv=!s.data()?.regClosed;if(seen.set++&&nv!==open&&!s.metadata.hasPendingWrites)notify("📝",nv?"Registration opened":"Registration closed","New accounts are now "+(nv?"allowed":"stopped"),"set");open=nv;["reg","reg2","reg3"].forEach(i=>$(i).classList.toggle("on",open))},fail));
+  unsubs.push(onSnapshot(query(collection(db,"posts"),orderBy("t","desc"),limit(100)),s=>{chg("posts",s);postErr="";postsAll=s.docs.map(d=>({id:d.id,...d.data()}));drawPosts()},e=>{postErr=e.code;drawPosts()}));
   unsubs.push(onSnapshot(collection(db,"adminMessages"),s=>{chg("msgs",s);msgErr="";msgsAll=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.at||0)-(b.at||0));drawMsgs()},e=>{msgErr=e.code;drawMsgs()}));
 });
 
